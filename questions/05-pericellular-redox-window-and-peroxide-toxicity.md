@@ -1,20 +1,33 @@
-# 5. Pericellular Redox Window & Peroxide Toxicity: When Does `SOD3` Superoxide Dismutation Require Catalase or `GPx4` Co-Expression?
+# 5. Pericellular H₂O₂ Stoichiometry: Do Dual-Edited MSCs Require a Peroxide-Clearing Co-Edit?
 
-> **Session Status Note:** The `Redox Protection` workspace session is currently paused (`paused_by_user`) on task `Run Gumol radiolysis` after completing its `Gumol` source-code audit, NIST PSTAR proton dosimetry calibration, and 50,000-track Monte Carlo radiolysis runs (`deep_space_gcr`, `solar_maximum`, and `mars_surface` across `15–250 uM` dissolved `O2`). The question statement below captures the session's active investigation specification; exact verbatim prompt wording and the downstream pericellular reaction-diffusion sweep (`Model MSC redox window`) will be appended once the session is resumed.
+## Research Question
 
----
-
-## Research Question Scope
-
-How do local engineered-MSC packing density and `SOD3` (`SOD3 C195S`) secretion rate shape the pericellular redox window in irradiated bone marrow and intestinal crypts across `deep_space_gcr` (`0.5 mGy/day`) and `solar_maximum` / acute SPE (`50 mGy/day` to therapeutic Gy-scale) radiation environments? Specifically, because `SOD3` dismutation converts two superoxide radicals (`2 O2•- + 2 H+ -> H2O2 + O2`) while sparing nitric oxide (`•NO`) from diffusion-limited peroxynitrite (`ONOO-`) formation, at what local MSC density and `SOD3` catalytic flux does pericellular `H2O2` accumulation—amplified by radiolytic + radiation-induced `NOX` superoxide fluxes—cross thresholds for `SOD3` Cu-site `H2O2` self-inactivation, peroxiporin-mediated intracellular `H2O2` entry, Fenton hydroxyl-radical chemistry, endothelial ferroptosis, or stem-cell toxicity, thereby requiring co-expression of catalase or `GPx4`?
+> In irradiated bone marrow or intestinal crypts, `SOD3` protects nitric oxide bioavailability by clearing O₂•− before it forms peroxynitrite, but excess pericellular H₂O₂ can trigger Fenton chemistry, endothelial ferroptosis, and Cu-site inactivation of `SOD3` itself. Using `Gumol`'s `dose`, `ionize`, and `RadicalKinetics` workflows under `deep_space_gcr` vs `solar_maximum` presets, what local MSC packing density and `SOD3` secretion rate maximize oxidant protection before H₂O₂ accumulation requires co-expressing extracellular/peroxisomal catalase or `GPx4`?
 
 ---
 
-## Verified Phase 1 Findings (`Gumol` Code Audit, Dosimetry & 50,000-Track Radiolysis)
+## Answer & Synthesized Findings
 
-### 1. Native `Gumol` `RadicalKinetics::advance` omits stoichiometric `H2O2` product transfer from `SOD` dismutation
+### Bottom Line
 
-Direct inspection of `SampleBias/gumol-rs` (`gumol-sim/src/radiation/radicals.rs`, lines 451–460) established a critical modeling constraint for testing peroxide toxicity:
+**Neither `Gumol` preset identifies an optimal MSC packing density or `SOD3` secretion rate, nor establishes that catalase or `GPX4` co-expression is required.** `Gumol` bounds the abiotic radiolytic peroxide source rate; it does not determine local tissue H₂O₂ concentration, nitric oxide (`•NO`) preservation, biological `NOX`/inflammatory superoxide generation, or cellular peroxide clearance.
+
+### 1. Matched `Gumol` Radiolytic Peroxide Source Bounds (`40 µM` Dissolved O₂, `50,000` Simulated `100 Å` Water-Box Tracks / Preset)
+
+At `40 µM` dissolved O₂, `50,000` simulated `100 Å` water-box tracks per preset, energy-weighted yields normalized to each preset's schematic daily dose rate, and `1 kg` water/L (`redox_protection/results/matched-redox-sources.json`):
+
+| Preset | Schematic Dose Rate (mGy/day) | Primary Radiolytic H₂O₂ (nM/day) | Additional H₂O₂ if 100% of Radiolytic O₂•− Dismutates (nM/day) | Total Radiolytic H₂O₂ Upper Bound (nM/day) |
+| --- | ---: | ---: | ---: | ---: |
+| `deep_space_gcr` | `0.5` | `0.05353` | `0.000665` | `0.05419` |
+| `solar_maximum` (major SPE included) | `50.0` | `3.8103` | `1.2245` | `5.0347` |
+
+*(Displayed values are rounded to four to five significant digits from double-precision outputs; `3.81026 + 1.22447 = 5.03474 nM/day`.)*
+
+### 2. Critical `Gumol` Scope & Mechanistic Constraints
+
+- **Stoichiometric upper bound vs biological increment:** The dismutation column (`0.000665` and `1.2245 nM/day`) represents the stoichiometric upper bound (`0.5` H₂O₂ per radiolytic O₂•−) for simulated abiotic water radiolysis, not the net incremental peroxide change over untreated irradiated tissue (where uncatalyzed dismutation and biological superoxide fluxes also operate).
+- **Schematic preset dose rates vs mission dosimetry:** In `SampleBias/gumol-rs` (`gumol-sim/src/radiation/environment.rs` lines 446 and 522; `doc/VALIDATION.md` line 95), `deep_space_gcr` (`0.5 mGy/day`) and `solar_maximum` (`50 mGy/day`) are fixed schematic workflow presets rather than validated mission or tissue-shielded dosimetry, whereas `gumol dose compute` provides `reference-checked` stopping-power integration only for proton spectra against the pinned NIST PSTAR water table (`data/advanced/dose/tables.lock.toml`).
+- **Missing H₂O₂ transfer in `RadicalKinetics::advance`:** In `gumol-sim/src/radiation/radicals.rs` (lines 451–460), `RadicalKinetics::advance` accelerates `RadicalSpecies::Superoxide` exponential decay via `sod_dismutation_rate` when `SOD` concentration is non-zero, **without** adding the stoichiometric `0.5` molar H₂O₂ product into `RadicalSpecies::HydrogenPeroxide` and without modeling `•NO`/peroxynitrite competition, Fenton iron chemistry, or `SOD3` active-site inactivation:
 
 ```rust
 let extra_rate =
@@ -29,54 +42,30 @@ let factor = (-total_rate * dt).exp();
 radical.count *= factor;
 ```
 
-- **Implication:** `RadicalKinetics::advance` exponentially decays `RadicalSpecies::Superoxide` according to `sod_dismutation_rate` when `SOD` concentration is non-zero, **without** adding the stoichiometric `0.5 H2O2` product per dismuted `O2•-` into `RadicalSpecies::HydrogenPeroxide`, and without modeling `•NO` competition (`k ≈ 1.9 × 10^10 M^-1 s^-1` vs `SOD3`), Fenton `Fe^2+` chemistry, or `H2O2`-mediated `SOD3` active-site `Cu` inactivation.
-- Consequently, evaluating whether high `SOD3` secretion creates a toxic pericellular `H2O2` excess cannot rely on `RadicalKinetics::advance` alone; `Gumol`'s `dose`, `ionize`, and `WaterRadiolysis` track outputs must be coupled to an explicit stoichiometric reaction-diffusion network (`2 O2•- -> H2O2 + O2`, cellular peroxiporin sink, `•NO`/`ONOO-` branch, and catalase/`GPx4` clearance).
-
-### 2. Schematic `Gumol` Space Presets vs Reference-Checked NIST PSTAR Proton Dosimetry
-
-From `gumol-sim/src/radiation/environment.rs` and `doc/VALIDATION.md` alongside `gumol dose compute` (`table_set_version = "2026.1"`, pinned NIST PSTAR water stopping-power table `sha256: c83562d5717483959f5430852a2e2b74c512c107c5bd77bad658cbb2435036bd`):
-
-| Spectrum / Preset | Assurance Tier | Absorbed Dose Rate (Gy/s) | Absorbed Dose Rate (mGy/day) | Notes |
-| --- | --- | ---: | ---: | --- |
-| `deep_space_gcr` preset | `exploratory` | `5.787 × 10^-9` | `0.500` | Fixed schematic preset (`environment.rs:446`) |
-| `solar_maximum` preset | `exploratory` | `5.787 × 10^-7` | `50.000` | Fixed major-SPE schematic preset (`environment.rs:522`) |
-| `mars_surface` preset | `exploratory` | `2.778 × 10^-9` | `0.240` | Fixed Mars surface schematic preset |
-| Uncalibrated `deep_space_gcr` proton power-law (`10–10,000 MeV`) | `reference-checked` (PSTAR) | `1.015 × 10^-6` | `87.707` | Raw power-law amplitude (`0.87 × 2.0e4`) prior to dose-rate normalization |
-| Calibrated `deep_space_gcr` proton spectrum | `reference-checked` (PSTAR) | `5.787 × 10^-9` | `0.500` | Normalized to `0.5 mGy/day` against locked PSTAR water table |
-| Calibrated `solar_maximum` SPE proton spectrum | `reference-checked` (PSTAR) | `5.787 × 10^-7` | `50.000` | Normalized to `50.0 mGy/day` against locked PSTAR water table |
-
-### 3. Monte Carlo Water Radiolysis Yields Across Space Presets and Tissue Oxygenation (`50,000` Tracks / Condition)
-
-Using `WaterRadiolysis` (`radicals.rs:294–301`), high-LET tracks in `deep_space_gcr` suppress free-radical escape (`•OH`, `e-_aq`, `•H`) and elevate primary track-recombination `H2O2`, whereas lower-LET proton-dominated `solar_maximum` (SPE) and `mars_surface` spectra yield higher `e-_aq` escape that converts to `O2•-` in proportion to local `pO2` (`15 uM` hypoxic marrow sinusoid/endosteum, `40–65 uM` perivascular/crypt normoxia, `250 uM` air-saturated in vitro culture):
-
-| Environment Preset | Dissolved `O2` (uM) | Mean Track LET (keV/um) | `G_eff(•OH)` (molecules / 100 eV) | `G_eff(O2•-)` (molecules / 100 eV) | Primary `G_eff(H2O2)` | Total `G_eff(H2O2)` After Full SOD | Radiolytic `H2O2` Amplification Ratio (Full SOD / Primary) | Radiolytic `O2•-` Flux at Preset Dose Rate (M/s) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `deep_space_gcr` (`0.5 mGy/d`) | 15 | 78.86 | 0.134 | 0.011 | 1.033 | 1.038 | `1.005×` | `6.71 × 10^-18` |
-| `deep_space_gcr` (`0.5 mGy/d`) | 40 | 77.35 | 0.132 | 0.026 | 1.033 | 1.046 | `1.012×` | `1.54 × 10^-17` |
-| `deep_space_gcr` (`0.5 mGy/d`) | 65 | 82.40 | 0.123 | 0.035 | 1.034 | 1.051 | `1.017×` | `2.08 × 10^-17` |
-| `deep_space_gcr` (`0.5 mGy/d`) | 250 | 81.35 | 0.132 | 0.078 | 1.033 | 1.072 | `1.038×` | `4.66 × 10^-17` |
-| `solar_maximum` (`50 mGy/d`) | 15 | 7.35 | 2.427 | 0.203 | 0.735 | 0.837 | `1.138×` | `1.22 × 10^-14` |
-| `solar_maximum` (`50 mGy/d`) | 40 | 7.34 | 2.428 | 0.473 | 0.735 | 0.972 | `1.321×` | `2.83 × 10^-14` |
-| `solar_maximum` (`50 mGy/d`) | 65 | 7.26 | 2.430 | 0.682 | 0.735 | 1.076 | `1.464×` | `4.09 × 10^-14` |
-| `solar_maximum` (`50 mGy/d`) | 250 | 7.33 | 2.428 | 1.433 | 0.735 | 1.452 | `1.974×` | `8.59 × 10^-14` |
-| `mars_surface` (`0.24 mGy/d`) | 15 | 0.88 | 2.674 | 0.223 | 0.703 | 0.815 | `1.159×` | `6.43 × 10^-17` |
-| `mars_surface` (`0.24 mGy/d`) | 65 | 0.87 | 2.674 | 0.751 | 0.703 | 1.079 | `1.534×` | `2.16 × 10^-16` |
-| `mars_surface` (`0.24 mGy/d`) | 250 | 0.87 | 2.674 | 1.578 | 0.703 | 1.493 | `2.122×` | `4.54 × 10^-16` |
-
-**Immediate physical insight from the completed `Gumol` runs:**
-- Purely abiotic water-radiolysis superoxide production at chronic spaceflight dose rates (`~10^-18` to `10^-14 M/s`) is orders of magnitude smaller than cellular `NOX2`/`NOX4`/mitochondrial secondary superoxide bursts triggered by radiation injury and inflammation, and in hypoxic bone marrow (`15 uM O2`) full `SOD` conversion increases primary radiolytic `H2O2` yield by only **`0.5%`** under high-LET GCR and **`13.8%`** under lower-LET SPE protons (compared with **`97.4%`** in air-saturated `250 uM O2` dishes—an important in vitro vs in vivo hypoxia artifact).
-- Therefore, any toxic pericellular `H2O2` buildup requiring catalase or `GPx4` co-expression will be governed primarily by **radiation-induced biological `NOX`/inflammatory superoxide fluxes relative to host cellular peroxiporin/`GPx`/catalase sink capacity**, rather than direct abiotic water radiolysis alone.
+- **Track `ionize` independence from dose label:** `gumol ionize` assigns direct macromolecular ionization hits and single-track indirect water yields (`fixed_beam_primary_count = 0.5948` under the matched fixed beam); changing its dose-preset metadata at fixed beam parameters does not alter single-track yields, and an ionization hit on a solvated structure does not by itself quantify steady-state `SOD3` Cu-site inactivation in tissue.
+- **Mechanism-specific literature evidence without a universal niche cutoff:**
+  - *`SOD3` Cu-site inhibition:* H₂O₂-driven peroxidase inhibition of human `EC-SOD` oxidizes copper-coordinating histidines (`His98` and `His163`) without requiring backbone fragmentation [1], but in vitro millimolar/sub-millimolar inactivation kinetics do not define an in vivo marrow or crypt concentration threshold.
+  - *Cell-density-dependent clearance:* At micromolar extracellular H₂O₂, cellular removal follows a rate law approximately first-order in both `[H₂O₂]` and local cell density [2], with transmembrane peroxiporin gradients separating extracellular from cytosolic pools [3]. Because volume-averaged radiolytic source rates (`~0.054` to `5.03 nM/day`) cannot be converted to steady-state pericellular concentrations without local biological `NOX`/mitochondrial production and niche-specific clearance rates, a source rate alone cannot specify a safe or toxic MSC packing threshold.
+  - *Compartment non-equivalence of catalase vs `GPX4`:* Extracellular catalase directly scavenges pericellular H₂O₂; peroxisomal catalase clears H₂O₂ only after transport into the catalase-expressing MSC; and `GPX4` is an intracellular phospholipid hydroperoxidase that reduces membrane-bound lipid hydroperoxides to lipid alcohols inside the expressing cell rather than acting as an extracellular H₂O₂ sink [4].
 
 ---
 
-## Pending Completion Steps (Upon Session Resumption)
+## Experimental Decision Rule
 
-1. **Literature & kinetic parameter grounding (`T-562bdcf248ca`):** Primary rate constants and toxicity thresholds for `SOD3` vs `•NO` competition, `SOD3` `Cu`-site `H2O2` inactivation, `AQP3`/`AQP8`/`AQP9` peroxiporin `H2O2` permeability, endothelial ferroptosis, and marrow HSPC / intestinal crypt `H2O2` tolerance.
-2. **Spatially resolved pericellular reaction-diffusion sweep (`T-a893e64616ab`):** Coupling abiotic radiolytic + biological `NOX` superoxide fluxes across MSC packing density and `SOD3 C195S` secretion rate to define the quantitative boundary where catalase or `GPx4` co-engineering becomes necessary.
+1. **Mass-balance & spatial identifiability:** Compare total local peroxide appearance—direct host + radiolytic H₂O₂ production plus `½` of the superoxide flux dismuted by `SOD3`—against local cellular clearance relative to the target niche's empirically tolerated H₂O₂ exposure. Because total enzyme supply scales with `(MSC packing density × active SOD3 secretion per cell)` in any well-mixed volume, resolving packing density separately from per-cell secretion rate requires **spatially resolved measurements** (inter-cell spacing, ECM-bound vs soluble active `SOD3` gradients, and target-cell-surface sensors).
+2. **Primary niche readouts:** Across titrated MSC seeding densities and calibrated `SOD3 C195S` secretion rates in irradiated human bone-marrow organoids/niches and intestinal crypt enteroids, measure:
+   - Matrix-retained and soluble active `SOD3` activity (including `His98`/`His163` oxidative modification by targeted MS [1]);
+   - Pericellular `•NO` bioavailability and 3-nitrotyrosine / peroxynitrite suppression;
+   - Real-time extracellular and target-cell cytosolic H₂O₂ (`HyPer7` / Amplex Red clearance kinetics [2,3]);
+   - Functional multilineage HSPC clonogenic support or Lgr5⁺ crypt organoid regeneration (not MSC viability alone).
+3. **Co-edit advancement gate:** Select the **lowest** active `SOD3` output and MSC density that preserve `•NO` signaling and tissue stem-cell function. Add **secreted/extracellular catalase** only if `SOD3` preserves `•NO` while pericellular H₂O₂ and neighboring-cell injury rise **and** exogenous/co-expressed extracellular catalase rescues that injury. Reserve `GPX4` co-expression specifically for protecting the engineered MSCs themselves against cell-autonomous lipid-peroxidation ferroptosis rather than treating `GPX4` as a pericellular H₂O₂ sink [4].
 
 ---
 
-## Code & Artifact Provenance
+## Primary Literature & Code Provenance
 
-- `SampleBias/gumol-rs`: `gumol-sim/src/radiation/radicals.rs` (lines 294–301, 451–460), `gumol-sim/src/radiation/environment.rs` (lines 446, 522), `doc/VALIDATION.md` (line 95), and `data/advanced/dose/tables.lock.toml` (NIST PSTAR water table `2026.1`).
-- Workspace simulation outputs: `redox_protection/run_gumol_workflows.py`, `redox_protection/results/gumol_dose_summary.json`, and `redox_protection/results/gumol_mc_radiolysis.json`.
+1. Gottfredsen RH, Larsen UG, Enghild JJ, Petersen SV. Hydrogen peroxide induce modifications of human extracellular superoxide dismutase that results in enzyme inhibition. *Redox Biol*. 2013;1(1):24–31. [DOI: 10.1016/j.redox.2012.12.004](https://doi.org/10.1016/j.redox.2012.12.004) · [PMID: 24024135](https://pubmed.ncbi.nlm.nih.gov/24024135/) · [PMCID: PMC3757672](https://pmc.ncbi.nlm.nih.gov/articles/PMC3757672/)
+2. Wagner BA, Witmer JR, van 't Erve TJ, Buettner GR. An assay for the rate of removal of extracellular hydrogen peroxide by cells. *Redox Biol*. 2013;1(1):210–217. [DOI: 10.1016/j.redox.2013.01.011](https://doi.org/10.1016/j.redox.2013.01.011) · [PMID: 24024154](https://pubmed.ncbi.nlm.nih.gov/24024154/) · [PMCID: PMC3736862](https://pmc.ncbi.nlm.nih.gov/articles/PMC3736862/)
+3. Huang BK, Sikes HD. Quantifying intracellular hydrogen peroxide perturbations in terms of concentration. *Redox Biol*. 2014;2:955–962. [DOI: 10.1016/j.redox.2014.08.001](https://doi.org/10.1016/j.redox.2014.08.001) · [PMCID: PMC4215397](https://pmc.ncbi.nlm.nih.gov/articles/PMC4215397/)
+4. Role of ferroptosis in radiation-induced soft tissue injury (review noting `GPX4` substrate specificity toward membrane phospholipid hydroperoxides). *Cell Death Discov*. 2024;10:312. [DOI: 10.1038/s41420-024-02003-5](https://doi.org/10.1038/s41420-024-02003-5) · [PMCID: PMC11226648](https://pmc.ncbi.nlm.nih.gov/articles/PMC11226648/)
+5. `SampleBias/gumol-rs` source & validation modules: `gumol-sim/src/radiation/{environment.rs,radicals.rs,report.rs,advanced/ionization.rs}` and `doc/VALIDATION.md`; paired workspace reproduction in `redox_protection/run_gumol_workflows.py`, `redox_protection/gumol_runner/{Cargo.toml,src/main.rs}`, and `redox_protection/results/matched-redox-sources.json`.
